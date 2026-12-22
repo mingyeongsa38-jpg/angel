@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>뒤틀린 세계선</title>
+<meta name="claude:search" content="서로 필요한 사람을 구하는 흑백 게시판이다. 모십니다, 갑니다, 짧은 인연 게시판에 글을 올리고, 글은 익명으로 올라가고 검색할 수 있으며, 채팅 신청이 수락되면 대화한다. 검은 바탕의 흑백 화면이다.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&display=swap">
+<style>
+:root{--bg:#000;--fg:#fff;--mid:#9a9a9a;--line:#333;--soft:#1c1c1c;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+main{max-width:640px;margin:auto;padding:24px 16px 64px}
+h1,h2{font-family:"Black Han Sans",system-ui,sans-serif;font-weight:400;margin:0}
+h1{font-size:clamp(34px,11vw,56px);line-height:1.2;word-break:keep-all}
+button,input,textarea{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--fg);border-radius:0;padding:9px 14px}
+button{cursor:pointer}button:disabled{opacity:.4}
+.solid{background:var(--fg);color:var(--bg)}
+input,textarea{width:100%;margin-bottom:8px;border-color:var(--line)}
+nav{display:flex;margin:20px 0;border-bottom:3px solid var(--fg)}
+nav button{flex:1;border:0;padding:12px 4px;font-family:"Black Han Sans",system-ui,sans-serif;font-size:15px;white-space:nowrap;color:var(--mid)}
+nav button[aria-current="true"]{background:var(--fg);color:var(--bg)}
+article{border-bottom:1px solid var(--line);padding:18px 0;overflow-wrap:anywhere;white-space:pre-wrap}
+h2{font-size:21px}
+small{color:var(--mid);display:block}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+dialog{width:min(560px,94vw);background:var(--bg);color:var(--fg);border:2px solid var(--fg);padding:18px}
+dialog::backdrop{background:#0009}
+#msgs{height:42vh;overflow-y:auto;display:flex;flex-direction:column;gap:6px;margin:12px 0}
+.m{background:var(--soft);padding:7px 12px;max-width:80%;align-self:flex-start;white-space:pre-wrap;overflow-wrap:anywhere}
+.m.me{background:var(--fg);color:var(--bg);align-self:flex-end}
+[hidden]{display:none!important}
+#auth{margin-top:28px;border-top:3px solid var(--fg);padding-top:20px}
+#auth h2{margin-bottom:14px}
+[aria-pressed="true"]{background:var(--fg);color:var(--bg)}
+</style>
+</head>
+<body>
+<main>
+<h1>뒤틀린 세계선</h1>
+<small>우리와는 조금 다른 세계에서 온 사람들을 모셔봐요</small>
+<p id="note"></p>
+<section id="auth" hidden>
+<h2 id="authTitle">로그인</h2>
+<input id="aid" placeholder="아이디 (영문·숫자 3~20자)" maxlength="20" autocomplete="username" autocapitalize="off">
+<input id="apw" type="password" placeholder="비밀번호 (6자 이상)" maxlength="64">
+<small id="authMsg" role="alert"></small>
+<div class="row"><button type="button" class="solid" id="go">로그인</button><button type="button" id="swap">회원가입하기</button></div>
+</section>
+<div id="app" hidden>
+<div class="row"><small id="who"></small><button type="button" id="out">로그아웃</button></div>
+<nav id="tabs"></nav>
+<input id="q" type="search" placeholder="이 게시판에서 검색" aria-label="게시글 검색" autocomplete="off">
+<div class="row"><button class="solid" id="write" disabled>글쓰기</button></div>
+<div id="list"></div>
+</div>
+</main>
+<dialog id="dlg"></dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/dist/umd/supabase.js"></script>
+<script>
+const sb=supabase.createClient('https://dycfdpvskxlltolvvguy.supabase.co','sb_publishable_F3aQzFqD_7EHTtRdByxsig_mVXA09B1');
+const DOMAIN='@twistedworldline.app';
+const FAN=['백일몽','재관국'];
+const TAGS={host:[...FAN,'초보환영','드림','친구','애인'],go:[...FAN,'초보','드림','친구','애인'],brief:[...FAN,'초보','초보환영']};
+const BOARDS={notice:['공지','운영 안내가 올라오는 곳이에요.'],host:['모십니다','함께할 사람을 찾는 글이에요.'],go:['갑니다','내가 가겠다고 알리는 글이에요.'],brief:['짧은 인연','잠깐 필요한 만남을 구하는 글이에요.'],chat:['채팅함','받은 신청과 보낸 신청이 여기에 모여요.']};
+let posts=[],chats=[],admin=false,tab='host',pick='',poll=null,me=null,joining=false;
+const $=id=>document.getElementById(id);
+function el(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}
+function btn(text,fn,cls){const b=el('button',text,cls);b.type='button';b.onclick=()=>fn(b);return b}
+function field(ph,max,area){const f=el(area?'textarea':'input');f.placeholder=ph;f.maxLength=max;if(area)f.rows=5;return f}
+function chip(name,on,fn){const b=btn(name,fn);b.setAttribute('aria-pressed',on);return b}
+async function rpc(name,args){const {data,error}=await sb.rpc(name,args);if(error){const t='처리하지 못했어요: '+error.message;$('note').textContent=t;if($('dlg').open)$('dlg').prepend(el('small',t));throw error}return data}
+function stopPoll(){clearInterval(poll);poll=null}
+function close(){stopPoll();if($('dlg').open)$('dlg').close()}
+$('dlg').addEventListener('close',()=>{if(!$('dlg').open)stopPoll()});
+function open(title,...nodes){close();$('dlg').replaceChildren(el('h2',title),...nodes);$('dlg').showModal()}
+async function load(){if(!me)return;[posts,chats]=await Promise.all([rpc('list_posts'),rpc('list_chats')]);$('note').textContent='';render()}
+
+function form(title,first,label,save,tags){
+  const picked=new Set(),tr=el('div','','row'),r=el('div','','row');
+  for(const x of tags||[])tr.append(chip(x,false,b=>{picked.has(x)?picked.delete(x):picked.add(x);b.setAttribute('aria-pressed',picked.has(x))}));
+  const t=first?field(first,40):null,b=field(first?'내용을 적어 주세요':'하고 싶은 말 (이름·연락처는 빼 주세요)',500,true);
+  const ok=btn(label,async()=>{
+    if(!b.value.trim()||(t&&!t.value.trim()))return;
+    ok.disabled=true;
+    try{await save(t&&t.value.trim(),b.value.trim(),[...picked]);close();await load()}catch(e){ok.disabled=false}
+  },'solid');
+  r.append(ok,btn('취소',close));
+  open(title,...(t?[t]:[]),b,tr,r);
+}
+$('write').onclick=()=>{const board=tab;form(BOARDS[board][0]+' 글쓰기','제목','올리기',(p_title,p_body,p_tags)=>rpc('add_post',{p_board:board,p_title,p_body,p_tags}),TAGS[board])};
+
+function room(c){
+  const box=el('div'),i=field('메시지',500),f=el('div','','row');box.id='msgs';
+  let last='';
+  const show=async()=>{const m=await rpc('list_msgs',{p_chat:c.id}),key=JSON.stringify(m);if(key===last)return;last=key;
+    box.replaceChildren(...m.map(x=>el('div',x.body,x.mine?'m me':'m')));box.scrollTop=box.scrollHeight};
+  const send=async()=>{const p_body=i.value.trim();if(!p_body)return;i.value='';try{await rpc('send_msg',{p_chat:c.id,p_body});await show()}catch(e){i.value=p_body}};
+  i.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)send()};
+  f.append(btn('보내기',send,'solid'),btn('닫기',close));
+  open('익명 대화',box,i,f);show();poll=setInterval(show,3000);
+}
+
+function render(){
+  const waiting=chats.filter(c=>c.got&&c.status==='pending').length;
+  $('tabs').replaceChildren(...Object.entries(BOARDS).map(([k,v])=>{const b=btn(v[0]+(k==='chat'&&waiting?' '+waiting:''),()=>{tab=k;pick='';render()});b.setAttribute('aria-current',k===tab);return b}));
+  $('q').hidden=tab==='chat';$('write').hidden=tab==='chat'||(tab==='notice'&&!admin);$('write').disabled=false;
+  const L=$('list');L.replaceChildren(el('small',BOARDS[tab][1]));
+  if(tab==='chat'){
+    if(!chats.length)L.append(el('article','아직 신청이 없어요.'));
+    for(const c of chats){
+      const a=el('article'),r=el('div','','row');
+      a.append(el('h2',c.title),el('small',c.got?'익명이 보낸 신청':'익명에게 보낸 신청'),el('div',c.intro));
+      if(c.status==='accepted')r.append(btn('대화하기',()=>room(c),'solid'));
+      else if(c.status==='declined')r.append(el('small','거절된 신청이에요.'));
+      else if(c.got){const set=async p_ok=>{await rpc('answer_chat',{p_chat:c.id,p_ok});await load()};r.append(btn('수락',()=>set(true),'solid'),btn('거절',()=>set(false)))}
+      else r.append(el('small','수락을 기다리는 중이에요.'));
+      a.append(r);L.append(a);
+    }
+    return;
+  }
+  if(TAGS[tab]){const tr=el('div','','row');for(const x of ['',...TAGS[tab]])tr.append(chip(x||'전체',pick===x,()=>{pick=x;render()}));L.append(tr)}
+  const q=$('q').value.trim().toLowerCase();
+  const shown=posts.filter(p=>p.board===tab&&(!pick||p.tags.includes(pick))&&(p.title+' '+p.body+' '+p.tags.join(' ')).toLowerCase().includes(q));
+  if(!shown.length)L.append(el('article',q||pick?'검색 결과가 없어요.':'아직 글이 없어요.'));
+  for(const p of shown){
+    const a=el('article'),r=el('div','','row');
+    a.append(el('h2',p.title),el('small',(tab==='notice'?'관리자':'익명')+', '+new Date(p.created_at).toLocaleDateString('ko-KR')),el('div',p.body),el('small',p.tags.map(x=>'#'+x).join(' ')));
+    const del=label=>btn(label,async b=>{if(b.textContent!=='한 번 더 누르면 지워요'){b.textContent='한 번 더 누르면 지워요';return}await rpc('del_post',{p_id:p.id});await load()});
+    if(tab!=='notice'&&!p.mine){const done=chats.some(c=>c.post_id===p.id&&!c.got),b=btn(done?'신청했어요':'신청하기',()=>form('채팅 신청',null,'신청하기',(x,p_intro)=>rpc('apply_post',{p_id:p.id,p_intro})),'solid');b.disabled=done;r.append(b)}
+    if(p.mine)r.append(del('내 글 지우기'));else if(admin)r.append(del(tab==='notice'?'공지 지우기':'관리자 삭제'));
+    a.append(r);L.append(a);
+  }
+}
+$('q').oninput=render;
+
+async function enter(user){
+  me=user;close();$('auth').hidden=!!user;$('app').hidden=!user;$('apw').value='';$('authMsg').textContent='';$('note').textContent='';
+  if(!user){posts=[];chats=[];admin=false;$('list').replaceChildren();return}
+  $('who').textContent=user.email.split('@')[0]+'님 (글은 익명으로 올라가요)';
+  render();try{admin=await rpc('is_admin');await load()}catch(e){}
+}
+function mode(j){joining=j;$('authTitle').textContent=$('go').textContent=j?'회원가입':'로그인';$('swap').textContent=j?'로그인으로 돌아가기':'회원가입하기';$('authMsg').textContent=''}
+$('swap').onclick=()=>mode(!joining);
+$('out').onclick=async()=>{await sb.auth.signOut();enter(null)};
+$('apw').onkeydown=e=>{if(e.key==='Enter'&&!$('go').disabled)$('go').click()};
+$('go').onclick=async()=>{
+  const id=$('aid').value.trim().toLowerCase(),password=$('apw').value,say=t=>$('authMsg').textContent=t;
+  if(!/^[a-z0-9_]{3,20}$/.test(id))return say('아이디는 영문, 숫자, _로 3~20자를 적어 주세요.');
+  if(password.length<6)return say('비밀번호는 6자 이상이어야 해요.');
+  $('go').disabled=true;say('확인 중이에요.');
+  const cred={email:id+DOMAIN,password};
+  const {data,error}=joining?await sb.auth.signUp(cred):await sb.auth.signInWithPassword(cred);
+  $('go').disabled=false;
+  if(error)return say((joining?'가입하지 못했어요: ':'로그인하지 못했어요: ')+error.message);
+  if(!data.session)return say('Supabase에서 Confirm email 설정을 꺼 주세요.');
+  mode(false);enter(data.user);
+};
+sb.auth.getSession().then(({data})=>enter(data.session?.user||null));
+setInterval(()=>{if(me&&!$('dlg').open&&document.activeElement!==$('q'))load().catch(()=>{})},15000);
+</script>
+</body>
+</html>
