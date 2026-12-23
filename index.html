@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>뒤틀린 세계선</title>
+<title>사람을 찾습니다</title>
 <meta name="claude:search" content="서로 필요한 사람을 구하는 흑백 게시판이다. 모십니다, 갑니다, 짧은 인연 게시판에 글을 올리고, 글은 익명으로 올라가고 검색할 수 있으며, 채팅 신청이 수락되면 대화한다. 검은 바탕의 흑백 화면이다.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&display=swap">
 <style>
@@ -37,6 +37,11 @@ dialog::backdrop{background:#0009}
 article{padding:12px 0}
 summary{cursor:pointer;font-family:"Black Han Sans",system-ui,sans-serif;font-size:19px}
 details[open] summary{margin-bottom:8px}
+#cmts{max-height:46vh;overflow-y:auto;margin:12px 0;border-top:2px solid var(--fg)}
+#cmts>small{padding:14px 0}
+.c{padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere;white-space:pre-wrap}
+.c header{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:13px;color:var(--mid)}
+.c header button{border:0;padding:0 0 0 12px;font-weight:400;font-size:12px;color:var(--mid);text-decoration:underline}
 </style>
 </head>
 <body>
@@ -110,16 +115,15 @@ function fold(id,title,...nodes){const a=el('article'),d=el('details');d.open=op
 function twice(label,fn){return btn(label,async b=>{if(b.textContent!=='한 번 더 누르면 실행해요'){b.textContent='한 번 더 누르면 실행해요';return}await fn()})}
 const leave=c=>twice('채팅 나가기',async()=>{await rpc('leave_chat',{p_chat:c.id});close();await load()});
 function talk(p){
-  const box=el('div'),i=field('익명 댓글',300),f=el('div','','row');box.id='msgs';
+  const box=el('div'),i=field('익명으로 댓글 남기기',300,true),f=el('div','','row');box.id='cmts';i.rows=2;
   const show=async()=>{const list=await rpc('list_comments',{p_post:p.id});
-    box.replaceChildren(...list.map(c=>{const d=el('div',(c.by_writer?'글쓴이: ':'익명: ')+c.body,c.mine?'m me':'m');
-      if(c.mine||admin)d.append(twice('삭제',async()=>{await rpc('del_comment',{p_id:c.id});await show()}));return d}));
+    box.replaceChildren(...list.map(c=>{const d=el('div','','c'),h=el('header');h.append(el('span',(c.by_writer?'글쓴이':'익명')+(c.mine?' (나)':'')));
+      if(c.mine||admin)h.append(twice('삭제',async()=>{await rpc('del_comment',{p_id:c.id});await show()}));d.append(h,el('div',c.body));return d}));
     if(!list.length)box.append(el('small','아직 댓글이 없어요.'))};
   let busy=false;
   const send=async()=>{const p_body=i.value.trim();if(!p_body||busy)return;busy=true;try{await rpc('add_comment',{p_post:p.id,p_body});i.value='';await show()}finally{busy=false}};
-  i.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)send()};
-  f.append(btn('댓글 달기',send,'solid'),btn('닫기',close));
-  open('댓글',box,i,f);show();
+  f.append(btn('등록',send,'solid'),btn('닫기',close));
+  open('댓글',el('small',p.title),box,i,f);show();
 }
 function render(){
   const waiting=chats.filter(c=>c.got&&c.status==='pending'&&!c.i_left&&!c.other_left).length;
