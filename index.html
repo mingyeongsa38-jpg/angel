@@ -89,10 +89,11 @@ $('dlg').addEventListener('close',()=>{if(!$('dlg').open)stopPoll()});
 function open(title,...nodes){close();$('dlg').replaceChildren(el('h2',title),...nodes);$('dlg').showModal()}
 async function load(){if(!me)return;[posts,chats]=await Promise.all([rpc('list_posts'),rpc('list_chats')]);$('note').textContent='';render()}
 
-function form(title,first,label,save,tags){
-  const picked=new Set(),tr=el('div','','row'),r=el('div','','row');
-  for(const x of tags||[])tr.append(chip(x,false,b=>{picked.has(x)?picked.delete(x):picked.add(x);b.setAttribute('aria-pressed',picked.has(x))}));
+function form(title,first,label,save,tags,init={}){
+  const picked=new Set(init.tags),tr=el('div','','row'),r=el('div','','row');
+  for(const x of tags||[])tr.append(chip(x,picked.has(x),b=>{picked.has(x)?picked.delete(x):picked.add(x);b.setAttribute('aria-pressed',picked.has(x))}));
   const t=first?field(first,40):null,b=field(first?'내용을 적어 주세요':'하고 싶은 말 (이름·연락처는 빼 주세요)',500,true);
+  if(t)t.value=init.title||'';b.value=init.body||'';
   const ok=btn(label,async()=>{
     if(!b.value.trim()||(t&&!t.value.trim()))return;
     ok.disabled=true;
@@ -159,6 +160,10 @@ function render(){
     if(tab!=='notice'&&!p.mine){const done=chats.some(c=>c.post_id===p.id&&!c.got),b=btn(done?'신청했어요':'신청하기',()=>form('채팅 신청',null,'신청하기',(x,p_intro)=>rpc('apply_post',{p_id:p.id,p_intro})),'solid');b.disabled=done;r.append(b)}
     if(tab==='notice'&&admin)r.append(btn(p.pinned?'고정 해제':'상단 고정',async()=>{await rpc('pin_post',{p_id:p.id,p_on:!p.pinned});await load()},'solid'));
     r.append(btn('댓글',()=>talk(p)));
+    if(p.mine){
+      r.append(btn('수정',()=>form('글 수정','제목','저장',(p_title,p_body,p_tags)=>rpc('edit_post',{p_id:p.id,p_title,p_body,p_tags}),TAGS[p.board],p)));
+      if(p.board!=='notice'){const wait=Math.ceil((Date.parse(p.bumped_at)+7200000-Date.now())/60000),u=btn(wait>0?wait+'분 뒤 끌어올리기':'끌어올리기',async b=>{b.disabled=true;await rpc('bump_post',{p_id:p.id});await load()});u.disabled=wait>0;r.append(u)}
+    }
     if(p.mine)r.append(del('내 글 지우기'));else if(admin)r.append(del(tab==='notice'?'공지 지우기':'관리자 삭제'));
     L.append(a);
   }
