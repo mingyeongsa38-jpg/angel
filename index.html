@@ -122,13 +122,15 @@ function render(){
   }
   if(TAGS[tab]){const tr=el('div','','row');for(const x of ['',...TAGS[tab]])tr.append(chip(x||'전체',pick===x,()=>{pick=x;render()}));L.append(tr)}
   const q=$('q').value.trim().toLowerCase();
-  const shown=posts.filter(p=>p.board===tab&&(!pick||p.tags.includes(pick))&&(p.title+' '+p.body+' '+p.tags.join(' ')).toLowerCase().includes(q));
+  if(tab!=='notice')for(const n of posts.filter(p=>p.board==='notice'&&p.pinned)){const a=el('article');a.append(el('h2','[공지] '+n.title),el('div',n.body));L.append(a)}
+  const shown=posts.filter(p=>p.board===tab&&(!pick||p.tags.includes(pick))&&(p.title+' '+p.body+' '+p.tags.join(' ')).toLowerCase().includes(q)).sort((a,b)=>!!b.pinned-!!a.pinned);
   if(!shown.length)L.append(el('article',q||pick?'검색 결과가 없어요.':'아직 글이 없어요.'));
   for(const p of shown){
     const a=el('article'),r=el('div','','row');
-    a.append(el('h2',p.title),el('small',(tab==='notice'?'관리자':'익명')+', '+new Date(p.created_at).toLocaleDateString('ko-KR')),el('div',p.body),el('small',p.tags.map(x=>'#'+x).join(' ')));
+    a.append(el('h2',(p.pinned?'[고정] ':'')+p.title),el('small',(tab==='notice'?'관리자':'익명')+', '+new Date(p.created_at).toLocaleDateString('ko-KR')),el('div',p.body),el('small',p.tags.map(x=>'#'+x).join(' ')));
     const del=label=>btn(label,async b=>{if(b.textContent!=='한 번 더 누르면 지워요'){b.textContent='한 번 더 누르면 지워요';return}await rpc('del_post',{p_id:p.id});await load()});
     if(tab!=='notice'&&!p.mine){const done=chats.some(c=>c.post_id===p.id&&!c.got),b=btn(done?'신청했어요':'신청하기',()=>form('채팅 신청',null,'신청하기',(x,p_intro)=>rpc('apply_post',{p_id:p.id,p_intro})),'solid');b.disabled=done;r.append(b)}
+    if(tab==='notice'&&admin)r.append(btn(p.pinned?'고정 해제':'상단 고정',async()=>{await rpc('pin_post',{p_id:p.id,p_on:!p.pinned});await load()},'solid'));
     if(p.mine)r.append(del('내 글 지우기'));else if(admin)r.append(del(tab==='notice'?'공지 지우기':'관리자 삭제'));
     a.append(r);L.append(a);
   }
