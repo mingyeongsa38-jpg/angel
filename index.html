@@ -65,7 +65,7 @@ details[open] summary{margin-bottom:8px}
 const sb=supabase.createClient('https://dycfdpvskxlltolvvguy.supabase.co','sb_publishable_F3aQzFqD_7EHTtRdByxsig_mVXA09B1');
 const DOMAIN='@twistedworldline.app';
 const FAN=['백일몽','재관국'];
-const TAGS={host:[...FAN,'초보환영','드림','친구','애인'],go:[...FAN,'초보','드림','친구','애인'],brief:[...FAN,'초보','초보환영']};
+const TAGS={host:[...FAN,'초보환영','드림','친구','애인'],go:[...FAN,'초보','드림','친구','애인'],brief:[...FAN,'초보','초보환영','트친구함']};
 const BOARDS={notice:['공지','운영 안내가 올라오는 곳이에요.'],host:['모십니다','함께할 사람을 찾는 글이에요.'],go:['갑니다','내가 가겠다고 알리는 글이에요.'],brief:['짧은 인연','잠깐 필요한 만남을 구하는 글이에요.'],chat:['채팅함','받은 신청과 보낸 신청이 여기에 모여요.']};
 let posts=[],chats=[],admin=false,tab='host',pick='',poll=null,me=null,joining=false;
 const $=id=>document.getElementById(id);
@@ -107,21 +107,36 @@ function room(c){
 
 const opened=new Set();
 function fold(id,title,...nodes){const a=el('article'),d=el('details');d.open=opened.has(id);d.ontoggle=()=>d.open?opened.add(id):opened.delete(id);d.append(el('summary',title),...nodes);a.append(d);return a}
+function twice(label,fn){return btn(label,async b=>{if(b.textContent!=='한 번 더 누르면 실행해요'){b.textContent='한 번 더 누르면 실행해요';return}await fn()})}
+const leave=c=>twice('채팅 나가기',async()=>{await rpc('leave_chat',{p_chat:c.id});close();await load()});
+function talk(p){
+  const box=el('div'),i=field('익명 댓글',300),f=el('div','','row');box.id='msgs';
+  const show=async()=>{const list=await rpc('list_comments',{p_post:p.id});
+    box.replaceChildren(...list.map(c=>{const d=el('div',(c.by_writer?'글쓴이: ':'익명: ')+c.body,c.mine?'m me':'m');
+      if(c.mine||admin)d.append(twice('삭제',async()=>{await rpc('del_comment',{p_id:c.id});await show()}));return d}));
+    if(!list.length)box.append(el('small','아직 댓글이 없어요.'))};
+  let busy=false;
+  const send=async()=>{const p_body=i.value.trim();if(!p_body||busy)return;busy=true;try{await rpc('add_comment',{p_post:p.id,p_body});i.value='';await show()}finally{busy=false}};
+  i.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)send()};
+  f.append(btn('댓글 달기',send,'solid'),btn('닫기',close));
+  open('댓글',box,i,f);show();
+}
 function render(){
-  const waiting=chats.filter(c=>c.got&&c.status==='pending').length;
+  const waiting=chats.filter(c=>c.got&&c.status==='pending'&&!c.i_left&&!c.other_left).length;
   $('tabs').replaceChildren(...Object.entries(BOARDS).map(([k,v])=>{const b=btn(v[0]+(k==='chat'&&waiting?' '+waiting:''),()=>{tab=k;pick='';render()});b.setAttribute('aria-current',k===tab);return b}));
   $('q').hidden=tab==='chat';$('write').hidden=tab==='chat'||(tab==='notice'&&!admin);$('write').disabled=false;
   const L=$('list');L.replaceChildren(el('small',BOARDS[tab][1]));
   if(tab==='chat'){
-    if(!chats.length)L.append(el('article','아직 신청이 없어요.'));
-    for(const c of chats){
+    if(!chats.some(c=>!c.i_left))L.append(el('article','아직 신청이 없어요.'));
+    for(const c of chats.filter(c=>!c.i_left)){
       const a=el('article'),r=el('div','','row');
       a.append(el('h2',c.title),el('small',c.got?'익명이 보낸 신청':'익명에게 보낸 신청'),el('div',c.intro));
-      if(c.status==='accepted')r.append(btn('대화하기',()=>room(c),'solid'));
+      if(c.other_left)r.append(el('small','상대가 채팅을 나갔어요.'));
+      else if(c.status==='accepted')r.append(btn('대화하기',()=>room(c),'solid'));
       else if(c.status==='declined')r.append(el('small','거절된 신청이에요.'));
       else if(c.got){const set=async p_ok=>{await rpc('answer_chat',{p_chat:c.id,p_ok});await load()};r.append(btn('수락',()=>set(true),'solid'),btn('거절',()=>set(false)))}
       else r.append(el('small','수락을 기다리는 중이에요.'));
-      a.append(r);L.append(a);
+      r.append(leave(c));a.append(r);L.append(a);
     }
     return;
   }
@@ -135,6 +150,7 @@ function render(){
     const del=label=>btn(label,async b=>{if(b.textContent!=='한 번 더 누르면 지워요'){b.textContent='한 번 더 누르면 지워요';return}await rpc('del_post',{p_id:p.id});await load()});
     if(tab!=='notice'&&!p.mine){const done=chats.some(c=>c.post_id===p.id&&!c.got),b=btn(done?'신청했어요':'신청하기',()=>form('채팅 신청',null,'신청하기',(x,p_intro)=>rpc('apply_post',{p_id:p.id,p_intro})),'solid');b.disabled=done;r.append(b)}
     if(tab==='notice'&&admin)r.append(btn(p.pinned?'고정 해제':'상단 고정',async()=>{await rpc('pin_post',{p_id:p.id,p_on:!p.pinned});await load()},'solid'));
+    r.append(btn('댓글',()=>talk(p)));
     if(p.mine)r.append(del('내 글 지우기'));else if(admin)r.append(del(tab==='notice'?'공지 지우기':'관리자 삭제'));
     L.append(a);
   }
